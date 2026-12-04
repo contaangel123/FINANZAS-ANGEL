@@ -151,7 +151,7 @@ body{margin:0}
     </div>
     <div class="hero num" id="mNet">—</div>
     <div class="eq">
-      <div><span class="lbl">En débito (Priority)</span><span class="v num pos" id="mDeb">—</span></div>
+      <div><span class="lbl">Tengo (cuentas y efectivo)</span><span class="v num pos" id="mDeb">—</span><span class="muted small" id="mDebDet"></span></div>
       <div><span class="lbl">Debo en tarjetas</span><span class="v num neg" id="mCred">—</span></div>
       <div><span class="lbl">Me deben (aparte)</span><span class="v num" id="mOwed">—</span></div>
     </div>
@@ -248,7 +248,7 @@ const CATS = {
 };
 const TIPOS = {gasto:"Gasto",ingreso:"Ingreso",porcobrar:"Pagué por alguien (me deben)",reembolso:"Me pagaron lo que me debían",porpagar:"Cobré dinero que no es mío (debo)",pagoapagar:"Pagué lo que debía",ahorro:"Ahorro",abono:"Pago a tarjeta"};
 const TIPO_CORTO = {gasto:"Gasto",ingreso:"Ingreso",porcobrar:"Me deben",reembolso:"Me pagaron",porpagar:"Debo",pagoapagar:"Pagué deuda",ahorro:"Ahorro",abono:"Pago tarjeta"};
-const MEDIOS = ["Priority débito","Banamex Oro","Banamex Joy","Plata Card","Didi Card","Nu crédito","Nu débito","Efectivo"];
+const MEDIOS = ["Priority débito","BBVA débito","Efectivo","Banamex Oro","Banamex Joy","Plata Card","Didi Card","Nu crédito","Nu débito"];
 const TARJETAS = ["Banamex Oro","Banamex Joy","Plata Card","Didi Card","Nu crédito"];
 const CARROS = [{n:"Onix 2024",renta:"Renta Onix 2024",uso:"Didi"},{n:"Aveo 2025",renta:"Renta Aveo 2025",uso:"Didi"},{n:"Onix 2026",renta:null,uso:"Personal"}];
 const MESES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
@@ -345,6 +345,7 @@ function money(){
   const net=deb-cre-leDebes();
   $("mNet").textContent=fmt(net); $("mNet").className="hero num "+(net>=0?"pos":"neg");
   $("mDeb").textContent=fmt(deb); $("mCred").textContent=fmt(cre);
+  $("mDebDet").textContent=cs.filter(c=>c.tipo==="debito").map(c=>`${c.nombre.replace(" débito","")} ${fmt0(c.vivo)}`).join(" · ");
   const [y,m,d]=String(SALDOS.fecha||"").split("-");
   $("mSince").textContent=d?`Desde los saldos del ${+d} de ${MESL[+m-1].toLowerCase()}, más lo registrado después`:"";
   const mx=Math.max(1,...cs.filter(c=>c.tipo==="credito").map(c=>c.vivo));
@@ -370,9 +371,34 @@ function rentaEstado(r){
   while(d>=inicio){ if(!pagadaEn(d)) atrasadas++; d=addDays(d,-7); }
   return {due,next,pagada:pagadaEn(due),atrasadas,esHoy:back===0};
 }
+// Calendario del crédito: fecha de vencimiento de cada pago k
+function calendario(cat){
+  const cfg=RENTAS&&RENTAS.creditos&&RENTAS.creditos[cat]; if(!cfg||!cfg.totalPagos) return null;
+  const fechas={};
+  if(cfg.cada==="quincena"&&cfg.fechaUltimoPago){
+    let d=parseD(cfg.fechaUltimoPago);
+    for(let k=cfg.totalPagos;k>=1;k--){ fechas[k]=d;
+      if(d.getDate()<=15){ const p=new Date(d.getFullYear(),d.getMonth(),0); d=new Date(p.getFullYear(),p.getMonth(),Math.min(30,p.getDate())); }
+      else d=new Date(d.getFullYear(),d.getMonth(),15); }
+  } else if(cfg.cada==="mes"&&cfg.ultimaFecha){
+    const a=parseD(cfg.ultimaFecha);
+    for(let k=1;k<=cfg.totalPagos;k++) fechas[k]=new Date(a.getFullYear(),a.getMonth()+(k-cfg.ultimoPago),a.getDate());
+  } else return null;
+  return {cfg,fechas};
+}
 function creditoEstado(c){
   const pagos=MOVS.filter(m=>m.t==="gasto"&&m.cat===c.cat&&m.sub===c.sub).sort((a,b)=>b.f.localeCompare(a.f));
-  const ult=pagos[0]; if(!ult) return {ult:null};
+  const ult=pagos[0];
+  const cal=calendario(c.cat);
+  if(cal){
+    const despues=pagos.filter(p=>p.f>cal.cfg.ultimaFecha).length;
+    const hechos=(+cal.cfg.ultimoPago||0)+despues;
+    const t=today(); let vencidos=0, prox=null;
+    for(let k=hechos+1;k<=cal.cfg.totalPagos;k++){ const f=cal.fechas[k]; if(f<=t) vencidos++; else { prox=f; break; } }
+    const resta=Math.max(0,cal.cfg.totalPagos-hechos);
+    return {ult,prox:prox||t,vencidos,hechos,total:cal.cfg.totalPagos,resta,cal:true};
+  }
+  if(!ult) return {ult:null};
   const u=parseD(ult.f); const per=c.cada==="mes"?30.4:15.2;
   const prox=addDays(u,c.cada==="mes"?31:15);
   const vencidos=Math.max(0,Math.floor((today()-u)/864e5/per));
@@ -395,7 +421,7 @@ function vRecordatorios(){
     const estado=!s.ult?"Sin pagos registrados":(s.vencidos>0?`${s.vencidos} ${c.cada==="mes"?(s.vencidos>1?"meses":"mes"):(s.vencidos>1?"quincenas":"quincena")} sin pagar`:"Al corriente");
     items.push(el("div",{class:"rm"},el("span",{class:"dot "+cls}),
       el("div",{},el("div",{},el("strong",{text:c.n}),` · ${fmt(c.monto)}`),
-        el("div",{class:"muted small",text:s.ult?`Último pago: ${fdate(s.ult.f)} · ${s.prox<today()?"tocaba desde el":"siguiente aprox."} ${fdate(iso(s.prox))}`:"Registra el pago cuando lo hagas"})),
+        el("div",{class:"muted small",text:s.cal?`Pago ${s.hechos} de ${s.total} hecho${s.ult?" (último "+fdate(s.ult.f)+")":""} · siguiente vence el ${fdate(iso(s.prox))} · atrasado ${fmt0(s.vencidos*c.monto)}`:(s.ult?`Último pago: ${fdate(s.ult.f)} · ${s.prox<today()?"tocaba desde el":"siguiente aprox."} ${fdate(iso(s.prox))}`:"Registra el pago cuando lo hagas")})),
       el("span",{class:"chip "+cls,text:estado})));
   }
   // clientes con adeudo
@@ -716,6 +742,7 @@ $("btnLock").onclick=()=>{ MOVS=[]; SALDOS=null; RENTAS=null; CLIENTES=[]; loade
 $("btnNuevo").hidden=true; $("btnLock").hidden=false;
 (async()=>{ const keys=await getJSON("keys.json").catch(()=>null);
   if(!keys){ $("gUnlock").hidden=true; $("gSetup").hidden=false; } else { $("gPw").focus(); } })();
+
 
 </script>
 
