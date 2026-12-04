@@ -115,6 +115,13 @@ tr.click:hover{background:var(--accent-soft)}
 .checks label{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--ink)}
 .actions{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;z-index:30}
+details.sub{border-top:1px solid var(--line);padding-top:6px}
+details.sub summary{display:flex;justify-content:space-between;gap:10px;cursor:pointer;list-style:none;font-weight:500}
+details.sub summary::-webkit-details-marker{display:none}
+details.sub summary::before{content:"▸";color:var(--muted);margin-right:6px}
+details.sub[open] summary::before{content:"▾"}
+details.sub summary>span:first-child{flex:1;min-width:0}
+details.sub .li{padding-left:16px}
 @media (max-width:760px){.grid2,.grid3{grid-template-columns:1fr}.bar{grid-template-columns:minmax(0,110px) minmax(0,1fr) auto}.hero{font-size:34px}}
 @media (max-width:520px){.eq{grid-template-columns:1fr}.form{grid-template-columns:1fr}}
 .gate{position:fixed;inset:0;background:var(--bg);display:flex;align-items:flex-start;justify-content:center;padding:max(48px,env(safe-area-inset-top,0px)) 16px 24px;z-index:40;overflow:auto}
@@ -554,6 +561,15 @@ function vClientes(){
   ];
 }
 
+// Grupo plegable: título con total y, al abrir, cada movimiento con fecha, concepto, cuenta y monto
+function detalle(titulo,rows,cls){
+  const rs=rows.slice().sort((a,b)=>b.f.localeCompare(a.f));
+  return el("details",{class:"sub"},
+    el("summary",{},el("span",{text:`${titulo} (${rs.length})`}),el("span",{class:"num "+(cls||""),text:fmt(sum(rs))})),
+    el("div",{class:"list",style:"margin-top:6px"},rs.map(r=>el("div",{class:"li",onclick:()=>canWrite&&openForm(r),style:canWrite?"cursor:pointer":null},
+      el("span",{},el("span",{class:"muted",text:fdate(r.f)+"  "}),r.c,el("div",{class:"muted small",text:r.medio+(r.nota?" · "+r.nota:"")})),
+      el("span",{class:"num "+(cls||""),text:fmt(+r.m)})))));
+}
 function vCarros(){
   const P=MOVS.filter(enPeriodo);
   return [
@@ -567,8 +583,9 @@ function vCarros(){
         el("div",{class:"row"},el("h2",{text:c.n}),el("span",{class:"chip plain",text:c.uso})),
         rc?el("p",{class:"muted small",text:`${rc.chofer||"Chofer"} · ${fmt0(rc.monto)} cada ${rc.dia}`}):null,
         c.renta?el("div",{},el("div",{class:"muted",text:"Utilidad"}),el("div",{class:"big num "+(u>=0?"pos":"neg"),text:fmt(u)})):el("div",{},el("div",{class:"muted",text:"Costo del carro"}),el("div",{class:"big num",text:fmt(g)})),
-        c.renta?el("div",{class:"row"},el("span",{text:`Rentas cobradas (${ing.length})`}),el("span",{class:"num pos",text:fmt(i)})):null,
-        Object.keys(bySub).length?el("div",{style:"display:grid;gap:4px"},Object.entries(bySub).sort((a,b)=>b[1]-a[1]).map(([k,v])=>el("div",{class:"row"},el("span",{text:k}),el("span",{class:"num",text:fmt(v)})))):el("div",{class:"muted",text:"Sin gastos en el periodo."}),
+        c.renta&&!ing.length?el("div",{class:"row"},el("span",{text:"Rentas cobradas (0)"}),el("span",{class:"num muted",text:fmt(0)})):null,
+        c.renta&&ing.length?detalle("Rentas cobradas",ing,"pos"):null,
+        Object.keys(bySub).length?el("div",{style:"display:grid;gap:6px"},Object.entries(bySub).sort((a,b)=>b[1]-a[1]).map(([k])=>detalle(k,gas.filter(r=>(r.sub||"Otros")===k)))):el("div",{class:"muted",text:"Sin gastos en el periodo."}),
         el("div",{class:"row total"},el("span",{text:"Total gastado"}),el("span",{class:"num",text:fmt(g)})));
     }))
   ];
@@ -744,6 +761,8 @@ $("btnLock").onclick=()=>{ MOVS=[]; SALDOS=null; RENTAS=null; CLIENTES=[]; loade
 $("btnNuevo").hidden=true; $("btnLock").hidden=false;
 (async()=>{ const keys=await getJSON("keys.json").catch(()=>null);
   if(!keys){ $("gUnlock").hidden=true; $("gSetup").hidden=false; } else { $("gPw").focus(); } })();
+
+
 
 
 
