@@ -173,12 +173,14 @@ body{margin:0}
       <div><span class="lbl">Gasté</span><span class="v num neg" id="esGas">—</span><span class="muted small" id="esGasD"></span></div>
       <div><span class="lbl">Me quedó</span><span class="v num" id="esDif">—</span><span class="muted small" id="esDifD"></span></div>
     </div>
+    <div id="esPres"></div>
     <div class="cards" id="esTop"></div>
   </section>
 
   <nav class="tabs" aria-label="Secciones">
     <a href="#inicio">Inicio</a>
     <a href="#gastos">Gastos</a>
+    <a href="#presupuesto">Presupuesto</a>
     <a href="#ingresos">Ingresos</a>
     <a href="#clientes">Despacho A<span class="amp">&amp;</span>G</a>
     <a href="#carros">Carros</a>
@@ -294,7 +296,7 @@ function el(tag, attrs={}, ...kids){
   return e;
 }
 
-let MOVS = [], SALDOS = null, RENTAS = null, CLIENTES = [], canWrite = false, loaded = false;
+let MOVS = [], SALDOS = null, RENTAS = null, CLIENTES = [], PRESUP = null, canWrite = false, loaded = false;
 let saveMov = null, deleteMov = null; // los asigna la capa de datos
 
 /* ===================== periodo ===================== */
@@ -377,6 +379,62 @@ function money(){
   }
 }
 
+/* ===================== Presupuesto ===================== */
+const casa=(r,reglas)=>reglas.some(g=>r.cat===g.cat&&(!g.subs||g.subs.includes(r.sub||""))&&(!g.excl||!g.excl.includes(r.sub||"")));
+function presMes(m){
+  if(!PRESUP||!Array.isArray(PRESUP.lineas)) return null;
+  const gas=MOVS.filter(r=>r.t==="gasto"&&r.f.startsWith(m)&&r.cat!=="Costo de extras");
+  const usados=new Set();
+  const lineas=PRESUP.lineas.map(l=>{ const rs=gas.filter(r=>!usados.has(r)&&casa(r,l.reglas||[])); rs.forEach(r=>usados.add(r)); return Object.assign({},l,{rows:rs,gastado:sum(rs)}); });
+  const fuera=gas.filter(r=>!usados.has(r));
+  const tot=lineas.reduce((a,l)=>a+(+l.monto||0),0), gastado=lineas.reduce((a,l)=>a+l.gastado,0)+sum(fuera);
+  return {lineas,fuera,tot,gastado};
+}
+function avance(m){ const hoy=iso(new Date()); if(!hoy.startsWith(m)) return m<hoy.slice(0,7)?1:0; const [y,mm]=m.split("-").map(Number); const dias=new Date(y,mm,0).getDate(); return +hoy.slice(8,10)/dias; }
+function estadoLinea(l,av){
+  const lim=+l.monto||0;
+  if(lim<=0) return l.gastado>0?["bad","Fuera de presupuesto"]:["ok","En cero"];
+  const p=l.gastado/lim;
+  if(p>1.0001) return ["bad",`Te pasaste ${fmt0(l.gastado-lim)}`];
+  if(l.tipo==="variable"&&p>av+0.15&&p>0.5) return ["warn","Vas rápido"];
+  if(p>=0.9) return ["warn",`Quedan ${fmt0(lim-l.gastado)}`];
+  return ["ok",`Quedan ${fmt0(lim-l.gastado)}`];
+}
+function vPresupuesto(){
+  const m=periodo!=="todo"?periodo:iso(new Date()).slice(0,7);
+  const P=presMes(m);
+  if(!P) return [el("div",{class:"card empty",text:"Todavía no hay presupuesto guardado."})];
+  const [y,mm]=m.split("-"); const av=avance(m);
+  const pct=P.tot?P.gastado/P.tot:0;
+  const linea=l=>{ const [cls,txt]=estadoLinea(l,av); const lim=+l.monto||0; const w=lim?Math.min(100,l.gastado/lim*100):(l.gastado?100:0);
+    return el("div",{style:"display:grid;gap:4px"},
+      el("div",{class:"row"},el("span",{text:l.nombre}),el("span",{class:"num",text:`${fmt0(l.gastado)} de ${fmt0(lim)}`})),
+      el("div",{class:"meter"},el("i",{style:`width:${w.toFixed(1)}%;background:var(--${cls==="ok"?"good":cls==="warn"?"warn":"bad"})`})),
+      el("div",{class:"row small"},el("span",{class:"chip "+cls,text:txt}),l.rows.length?el("span",{class:"muted",text:`${l.rows.length} movimiento${l.rows.length>1?"s":""}`}):null),
+      l.rows.length?detalle("Ver movimientos",l.rows):null); };
+  const fijos=P.lineas.filter(l=>l.tipo==="fijo"), vars=P.lineas.filter(l=>l.tipo!=="fijo");
+  const hmax=+PRESUP.hormigaMax||200;
+  const horm=MOVS.filter(r=>r.t==="gasto"&&r.f.startsWith(m)&&+r.m<=hmax&&["Personales","Gastos con Itzel","Apuestas"].includes(r.cat));
+  const prevs=[1,2,3].map(k=>{const d=new Date(+y,+mm-1-k,1);return iso(d).slice(0,7);});
+  const hPrev=prevs.reduce((a,pm)=>a+sum(MOVS.filter(r=>r.t==="gasto"&&r.f.startsWith(pm)&&+r.m<=hmax&&["Personales","Gastos con Itzel","Apuestas"].includes(r.cat))),0)/3;
+  return [
+    el("section",{class:"card"},
+      el("div",{class:"row"},el("h2",{text:`Presupuesto de ${MESL[+mm-1].toLowerCase()} ${y}`}),el("span",{class:"chip plain",text:`${Math.round(av*100)}% del mes`})),
+      el("div",{class:"big num "+(pct>1?"neg":""),text:`${fmt0(P.gastado)} de ${fmt0(P.tot)}`}),
+      el("div",{class:"meter"},el("i",{style:`width:${Math.min(100,pct*100).toFixed(1)}%;background:var(--${pct>1?"bad":pct>av+0.1?"warn":"good"})`})),
+      el("p",{class:"muted small",text:P.tot-P.gastado>=0?`Te quedan ${fmt0(P.tot-P.gastado)} para el resto del mes.`:`Vas ${fmt0(P.gastado-P.tot)} arriba del presupuesto.`})),
+    el("div",{class:"grid2"},
+      el("section",{class:"card"},el("h2",{text:"Variables"}),el("p",{class:"muted small",text:"Aquí es donde puedes ahorrar."}),...vars.map(linea)),
+      el("section",{class:"card"},el("h2",{text:"Fijos"}),el("p",{class:"muted small",text:"Compromisos que se pagan cada mes."}),...fijos.map(linea),
+        P.fuera.length?el("div",{style:"display:grid;gap:4px"},el("div",{class:"row"},el("span",{text:"Sin presupuesto"}),el("span",{class:"num",text:fmt0(sum(P.fuera))})),detalle("Ver movimientos",P.fuera)):null)),
+    el("section",{class:"card"},
+      el("div",{class:"row"},el("h2",{text:"Gastos hormiga"}),el("span",{class:"chip plain",text:`de ${fmt0(hmax)} o menos`})),
+      el("div",{class:"row"},el("span",{text:`Este mes: ${horm.length} gastos chicos`}),el("span",{class:"big num",text:fmt0(sum(horm))})),
+      el("p",{class:"muted small",text:`Promedio de los 3 meses anteriores: ${fmt0(hPrev)} al mes. Al año serían unos ${fmt0(hPrev*12)}.`}),
+      horm.length?detalle("Ver gastos hormiga",horm):null)
+  ];
+}
+
 /* ===================== Este mes ===================== */
 function esteMes(){
   const hoy=iso(new Date()), m=hoy.slice(0,7), d=+hoy.slice(8,10);
@@ -394,6 +452,13 @@ function esteMes(){
   const prevG=sum(MOVS.filter(r=>r.t==="gasto"&&r.f.startsWith(pmk)&&+r.f.slice(8,10)<=d));
   $("esDifD").textContent=prevG?`A estas alturas de ${MESL[pm.getMonth()].toLowerCase()} llevabas ${fmt0(prevG)} de gasto`:"";
   $("esNota").textContent="No cuenta pagos a tarjeta ni lo que pagas por otros";
+  const pb=$("esPres"); pb.textContent="";
+  const P=presMes(m);
+  if(P){ const av=avance(m), pct=P.tot?P.gastado/P.tot:0; const pas=P.lineas.filter(l=>estadoLinea(l,av)[0]==="bad");
+    pb.append(el("div",{style:"display:grid;gap:4px"},
+      el("div",{class:"row"},el("a",{href:"#presupuesto",style:"color:inherit"},"Presupuesto del mes"),el("span",{class:"num",text:`${fmt0(P.gastado)} de ${fmt0(P.tot)}`})),
+      el("div",{class:"meter"},el("i",{style:`width:${Math.min(100,pct*100).toFixed(1)}%;background:var(--${pct>1?"bad":pct>av+0.1?"warn":"good"})`})),
+      pas.length?el("div",{class:"small",style:"color:var(--bad)",text:"Te pasaste en: "+pas.map(l=>l.nombre).join(", ")}):null)); }
   const byCat={}; for(const r of gas) byCat[r.cat]=(byCat[r.cat]||0)+ +r.m;
   const top=Object.entries(byCat).sort((a,b)=>b[1]-a[1]).slice(0,4); const mx=Math.max(1,...top.map(t=>t[1]));
   const box=$("esTop"); box.textContent="";
@@ -692,7 +757,7 @@ function vMovs(){
     canWrite?el("p",{class:"muted small",text:"Toca un renglón para corregirlo o borrarlo."}):null];
 }
 
-const VIEWS={inicio:vInicio,gastos:vGastos,ingresos:vIngresos,clientes:vClientes,carros:vCarros,medeben:vMeDeben,movimientos:vMovs};
+const VIEWS={inicio:vInicio,presupuesto:vPresupuesto,gastos:vGastos,ingresos:vIngresos,clientes:vClientes,carros:vCarros,medeben:vMeDeben,movimientos:vMovs};
 function route(){ const h=location.hash.slice(1); return VIEWS[h]?h:"inicio"; }
 function render(){
   const r=route();
@@ -793,7 +858,7 @@ async function unlock(pw){
   const dk=await crypto.subtle.importKey("raw",rawK,"AES-GCM",false,["decrypt"]);
   const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:ub64(data.iv)},dk,ub64(data.ct));
   const d=JSON.parse(dec.decode(pt));
-  MOVS=d.movs||[]; SALDOS=d.saldos||null; RENTAS=d.rentas||null; CLIENTES=d.clientes||[]; loaded=true;
+  MOVS=d.movs||[]; SALDOS=d.saldos||null; RENTAS=d.rentas||null; CLIENTES=d.clientes||[]; PRESUP=d.presupuesto||null; loaded=true;
   $("upd").textContent=d.actualizado?("Actualizado: "+d.actualizado):"";
   fillPeriodo(); render(); return true;
 }
@@ -808,6 +873,7 @@ $("btnLock").onclick=()=>{ MOVS=[]; SALDOS=null; RENTAS=null; CLIENTES=[]; loade
 $("btnNuevo").hidden=true; $("btnLock").hidden=false;
 (async()=>{ const keys=await getJSON("keys.json").catch(()=>null);
   if(!keys){ $("gUnlock").hidden=true; $("gSetup").hidden=false; } else { $("gPw").focus(); } })();
+
 
 
 
