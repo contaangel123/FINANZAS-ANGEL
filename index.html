@@ -180,6 +180,7 @@ body{margin:0}
   <nav class="tabs" aria-label="Secciones">
     <a href="#inicio">Inicio</a>
     <a href="#gastos">Gastos</a>
+    <a href="#cuentas">Cuentas</a>
     <a href="#presupuesto">Presupuesto</a>
     <a href="#ingresos">Ingresos</a>
     <a href="#clientes">Despacho A<span class="amp">&amp;</span>G</a>
@@ -199,7 +200,8 @@ body{margin:0}
       <label>Tipo<select id="fT"></select></label>
       <label class="full">Concepto<input id="fC" required maxlength="120"></label>
       <label>Monto (pesos)<input id="fM" type="number" step="0.01" min="0" required inputmode="decimal"></label>
-      <label>Cuenta o tarjeta<select id="fMed"></select></label>
+      <label id="lMed">Cuenta o tarjeta<select id="fMed"></select></label>
+      <label id="lDest" hidden><span id="lDestTxt">Hacia</span><select id="fDest"></select></label>
       <label>Categoría<select id="fCat"></select></label>
       <label>Subcategoría<select id="fSub"></select></label>
       <label class="full">Nota<input id="fN" maxlength="200"></label>
@@ -265,10 +267,11 @@ const CATS = {
   porpagar: {"Leo (socio)":[""],"Otro":[""]},
   pagoapagar: {"Leo (socio)":[""],"Otro":[""]},
   ahorro: {"PPR (retiro)":[""]},
-  abono: {"Pago a tarjeta":[""]}
+  abono: {"Pago a tarjeta":[""]},
+  traspaso: {"Traspaso":[""]}
 };
-const TIPOS = {gasto:"Gasto",ingreso:"Ingreso",porcobrar:"Pagué por alguien (me deben)",reembolso:"Me pagaron lo que me debían",porpagar:"Cobré dinero que no es mío (debo)",pagoapagar:"Pagué lo que debía",ahorro:"Ahorro",abono:"Pago a tarjeta"};
-const TIPO_CORTO = {gasto:"Gasto",ingreso:"Ingreso",porcobrar:"Me deben",reembolso:"Me pagaron",porpagar:"Debo",pagoapagar:"Pagué deuda",ahorro:"Ahorro",abono:"Pago tarjeta"};
+const TIPOS = {gasto:"Gasto",ingreso:"Ingreso",porcobrar:"Pagué por alguien (me deben)",reembolso:"Me pagaron lo que me debían",porpagar:"Cobré dinero que no es mío (debo)",pagoapagar:"Pagué lo que debía",ahorro:"Ahorro",abono:"Pago a tarjeta",traspaso:"Traspaso entre mis cuentas"};
+const TIPO_CORTO = {gasto:"Gasto",ingreso:"Ingreso",porcobrar:"Me deben",reembolso:"Me pagaron",porpagar:"Debo",pagoapagar:"Pagué deuda",ahorro:"Ahorro",abono:"Pago tarjeta",traspaso:"Traspaso"};
 const MEDIOS = ["Priority débito","BBVA débito","Efectivo","Banamex Oro","Banamex Joy","Plata Card","Didi Card","Nu crédito","Nu débito"];
 const TARJETAS = ["Banamex Oro","Banamex Joy","Plata Card","Didi Card","Nu crédito"];
 const CARROS = [{n:"Onix 2024",renta:"Renta Onix 2024",uso:"Didi"},{n:"Aveo 2025",renta:"Renta Aveo 2025",uso:"Didi"},{n:"Onix 2026",renta:null,uso:"Personal"}];
@@ -335,6 +338,20 @@ function saldosCxp(){
 }
 const teDeben = () => Object.values(saldosCxc()).reduce((a,o)=>a+o.cargado-o.cobrado,0);
 const leDebes = () => Object.values(saldosCxp()).reduce((a,o)=>a+o.debo-o.pagado,0);
+// Efecto de un movimiento en una cuenta: débito = cuánto sube el saldo; crédito = cuánto sube la deuda
+function efecto(r,c){
+  const m=+r.m||0;
+  if(c.tipo==="debito"){
+    if(r.t==="traspaso") return (r.destino===c.nombre?m:0)-(r.medio===c.nombre?m:0);
+    if(r.t==="abono") return ((r.desde||"Priority débito")===c.nombre && r.medio!==c.nombre && !/cashback/i.test(r.c+" "+(r.nota||"")))?-m:0;
+    if(r.medio!==c.nombre) return 0;
+    return (r.t==="ingreso"||r.t==="reembolso"||r.t==="porpagar")?m:-m;
+  }
+  if(r.t==="traspaso") return r.destino===c.nombre?-m:0;
+  if(r.medio!==c.nombre) return 0;
+  if(r.t==="abono") return -m;
+  return (r.t==="gasto"||r.t==="porcobrar"||r.t==="ahorro"||r.t==="pagoapagar")?m:0;
+}
 // Saldo vivo de cada cuenta = saldo de arranque + movimientos posteriores a esa fecha
 function cuentasVivas(){
   if(!SALDOS||!Array.isArray(SALDOS.cuentas)) return null;
@@ -342,17 +359,40 @@ function cuentasVivas(){
   const after=MOVS.filter(r=>r.f>f0);
   return SALDOS.cuentas.map(c=>{
     let s=+c.saldo||0;
-    for(const r of after){
-      const m=+r.m||0;
-      if(c.tipo==="debito"){
-        if(r.medio===c.nombre){ if(r.t==="ingreso"||r.t==="reembolso"||r.t==="porpagar") s+=m; else if(r.t!=="abono") s-=m; }
-        if(r.t==="abono" && (r.desde||"Priority débito")===c.nombre && r.medio!==c.nombre && !/cashback/i.test(r.c+" "+(r.nota||""))) s-=m;
-      } else if(r.medio===c.nombre){
-        if(r.t==="abono") s-=m; else if(r.t==="gasto"||r.t==="porcobrar"||r.t==="ahorro"||r.t==="pagoapagar") s+=m;
-      }
-    }
+    for(const r of after) s+=efecto(r,c);
     return Object.assign({},c,{vivo:Math.round(s*100)/100});
   });
+}
+
+/* ===================== Cuentas ===================== */
+function vCuentas(){
+  const cs=cuentasVivas();
+  if(!cs) return [el("div",{class:"card empty",text:"Faltan los saldos de arranque."})];
+  const f0=SALDOS.fecha||"0000-00-00"; const [y,m,d]=f0.split("-");
+  const caja=c=>{
+    const movs=MOVS.filter(r=>r.f>f0&&Math.abs(efecto(r,c))>0.0001).sort((a,b)=>a.f.localeCompare(b.f)||String(a.id).localeCompare(String(b.id)));
+    let s=+c.saldo||0; const filas=movs.map(r=>{ const e=efecto(r,c); s+=e; return {r,e,s}; }).reverse();
+    const antes=MOVS.filter(r=>r.f<=f0&&(r.medio===c.nombre||r.destino===c.nombre||(r.t==="abono"&&r.desde===c.nombre))).sort((a,b)=>b.f.localeCompare(a.f));
+    const deb=c.tipo==="debito";
+    return el("section",{class:"card"},
+      el("div",{class:"row"},el("h2",{text:c.nombre}),el("span",{class:"chip plain",text:deb?"Débito":"Crédito"})),
+      el("div",{},el("div",{class:"muted small",text:deb?"Saldo":"Debes"}),el("div",{class:"big num "+(deb?"pos":(c.vivo>0.004?"neg":"muted")),text:fmt(c.vivo)})),
+      el("div",{class:"row muted small"},el("span",{text:`Saldo al ${+d} ${MESES[+m-1]}`}),el("span",{class:"num",text:fmt(+c.saldo||0)})),
+      filas.length?el("div",{class:"list"},filas.map(({r,e,s})=>{
+        const sube=deb?e>0:e<0;
+        const txt=r.t==="traspaso"?(e>0?`Traspaso desde ${r.medio}`:`Traspaso a ${r.destino}`):(r.t==="abono"&&deb?`Pago a ${r.medio}`:r.c);
+        return el("div",{class:"li",onclick:()=>canWrite&&openForm(r),style:canWrite?"cursor:pointer":null},
+          el("span",{},el("span",{class:"muted",text:fdate(r.f)+"  "}),txt,el("div",{class:"muted small",text:(TIPO_CORTO[r.t]||r.t)+" · queda "+fmt(s)})),
+          el("span",{class:"num "+(sube?"pos":"neg"),text:(e>0?"+":"−")+fmt(Math.abs(e)).replace("−","")}));
+      })):el("p",{class:"muted small",text:"Sin movimientos desde el saldo de arranque."}),
+      antes.length?detalle("Historial anterior",antes):null);
+  };
+  return [
+    el("p",{class:"muted",text:`Cada cuenta con su saldo y sus movimientos desde el ${+d} de ${MESL[+m-1].toLowerCase()}. Para pasar dinero de una cuenta a otra usa "+ Movimiento" y elige "Traspaso entre mis cuentas".`}),
+    el("div",{class:"grid2"},cs.filter(c=>c.tipo==="debito").map(caja)),
+    el("h2",{text:"Tarjetas de crédito"}),
+    el("div",{class:"grid2"},cs.filter(c=>c.tipo==="credito").map(caja))
+  ];
 }
 
 /* ===================== Mi dinero ===================== */
@@ -757,7 +797,7 @@ function vMovs(){
     canWrite?el("p",{class:"muted small",text:"Toca un renglón para corregirlo o borrarlo."}):null];
 }
 
-const VIEWS={inicio:vInicio,presupuesto:vPresupuesto,gastos:vGastos,ingresos:vIngresos,clientes:vClientes,carros:vCarros,medeben:vMeDeben,movimientos:vMovs};
+const VIEWS={inicio:vInicio,cuentas:vCuentas,presupuesto:vPresupuesto,gastos:vGastos,ingresos:vIngresos,clientes:vClientes,carros:vCarros,medeben:vMeDeben,movimientos:vMovs};
 function route(){ const h=location.hash.slice(1); return VIEWS[h]?h:"inicio"; }
 function render(){
   const r=route();
@@ -781,9 +821,15 @@ function syncCats(cat,sub){
   const subs=cats[$("fCat").value]||[""];
   fillSel($("fSub"),subs,sub); $("fSub").disabled=subs.length===1&&subs[0]==="";
 }
-$("fT").addEventListener("change",()=>{ syncCats(); if(["ingreso","reembolso","porpagar"].includes($("fT").value)) $("fMed").value="Priority débito"; });
+function syncDest(){
+  const t=$("fT").value; const show=t==="traspaso"||t==="abono";
+  $("lDest").hidden=!show;
+  $("lMed").firstChild.textContent=t==="traspaso"?"Desde":(t==="abono"?"Tarjeta que pagas":"Cuenta o tarjeta");
+  $("lDestTxt").textContent=t==="traspaso"?"Hacia":"Pagado desde";
+}
+$("fT").addEventListener("change",()=>{ syncCats(); syncDest(); if(["ingreso","reembolso","porpagar"].includes($("fT").value)) $("fMed").value="Priority débito"; if($("fT").value==="traspaso"){ $("fMed").value="Efectivo"; $("fDest").value="Priority débito"; } if($("fT").value==="abono"){ $("fMed").value="Banamex Oro"; $("fDest").value="Priority débito"; } });
 $("fCat").addEventListener("change",()=>syncCats($("fCat").value));
-fillSel($("fMed"),MEDIOS);
+fillSel($("fMed"),MEDIOS); fillSel($("fDest"),MEDIOS);
 for(const [k,v] of Object.entries(TIPOS)) $("fT").append(el("option",{value:k,text:v}));
 function openForm(r,preset){
   editing=r||null;
@@ -792,7 +838,9 @@ function openForm(r,preset){
   $("frmTitle").textContent=r?"Editar movimiento":"Nuevo movimiento";
   $("fF").value=d.f; $("fT").value=d.t; $("fC").value=d.c; $("fM").value=d.m; $("fMed").value=d.medio;
   $("fN").value=d.nota||""; $("fP").checked=!!d.pend; $("fR").checked=!!d.rec;
-  syncCats(d.cat,d.sub); $("btnDel").hidden=!r; $("delConfirm").hidden=true;
+  syncCats(d.cat,d.sub); syncDest();
+  $("fDest").value=d.t==="traspaso"?(d.destino||"Priority débito"):(d.desde||"Priority débito");
+  $("btnDel").hidden=!r; $("delConfirm").hidden=true;
   $("modal").hidden=false; setTimeout(()=>$("fC").focus(),0);
 }
 function closeForm(){ $("modal").hidden=true; editing=null; }
@@ -807,6 +855,8 @@ $("frm").addEventListener("submit",async e=>{
   if(!(m>0)){ toast("Escribe un monto mayor a cero."); return; }
   const id=editing?editing.id:"m"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   const data=Object.assign({},editing||{},{id,f:$("fF").value,t:$("fT").value,c:$("fC").value.trim(),m,medio:$("fMed").value,cat:$("fCat").value,sub:$("fSub").disabled?"":$("fSub").value,nota:$("fN").value.trim(),pend:$("fP").checked,rec:$("fR").checked});
+  if(data.t==="traspaso"){ data.destino=$("fDest").value; if(data.destino===data.medio){ toast("Elige dos cuentas distintas."); return; } } else delete data.destino;
+  if(data.t==="abono") data.desde=$("fDest").value;
   $("btnSave").disabled=true;
   try{ await saveMov(id,data); toast(editing?"Cambios guardados":"Movimiento agregado"); closeForm(); }
   catch(err){ toast(err&&err.code==="invalid_argument"?"No tienes permiso para guardar aquí.":"No se pudo guardar. Intenta de nuevo."); }
@@ -873,6 +923,7 @@ $("btnLock").onclick=()=>{ MOVS=[]; SALDOS=null; RENTAS=null; CLIENTES=[]; loade
 $("btnNuevo").hidden=true; $("btnLock").hidden=false;
 (async()=>{ const keys=await getJSON("keys.json").catch(()=>null);
   if(!keys){ $("gUnlock").hidden=true; $("gSetup").hidden=false; } else { $("gPw").focus(); } })();
+
 
 
 
