@@ -250,7 +250,8 @@ const GASTO = {
   "Onix 2026":["Gasolina","Mantenimiento","Seguro","Crédito","Otros"],
   "Onix 2024":["Gasolina","Mantenimiento","Seguro","Otros"],
   "Aveo 2025":["Gasolina","Mantenimiento","Seguro","Crédito","Otros"],
-  "Costo de extras":["Constancias","Trabajos propios"]
+  "Costo de extras":["Constancias","Trabajos propios"],
+  "PPR (retiro)":[""]
 };
 const INGRESOS = ["Sueldo Aguilar y del Ángel","Despacho Aguilar y García","Renta Onix 2024","Renta Aveo 2025","Constancias","Trabajos propios","Otros ingresos"];
 const DEUDORES = ["Henoch (papá)","Silvia (mamá)","Pablo Escobar","Tesorería iglesia","Leo (socio)","Otro"];
@@ -392,7 +393,7 @@ function esteMes(){
   const pm=new Date(+y,+mm-2,1), pmk=iso(pm).slice(0,7);
   const prevG=sum(MOVS.filter(r=>r.t==="gasto"&&r.f.startsWith(pmk)&&+r.f.slice(8,10)<=d));
   $("esDifD").textContent=prevG?`A estas alturas de ${MESL[pm.getMonth()].toLowerCase()} llevabas ${fmt0(prevG)} de gasto`:"";
-  $("esNota").textContent="Solo ingresos y gastos; no cuenta pagos a tarjeta, PPR ni lo que pagas por otros";
+  $("esNota").textContent="No cuenta pagos a tarjeta ni lo que pagas por otros";
   const byCat={}; for(const r of gas) byCat[r.cat]=(byCat[r.cat]||0)+ +r.m;
   const top=Object.entries(byCat).sort((a,b)=>b[1]-a[1]).slice(0,4); const mx=Math.max(1,...top.map(t=>t[1]));
   const box=$("esTop"); box.textContent="";
@@ -504,7 +505,7 @@ function vProyeccion(){
     el("div",{class:"row total"},el("span",{text:"Ingresos esperados"}),el("span",{class:"num",text:fmt0(ingresos)})),
     el("div",{class:"row"},el("span",{text:`Gasto promedio (${ms.map(m=>MESES[+m.slice(5)-1]).join(", ")||"sin datos"})`}),el("span",{class:"num neg",text:"−"+fmt0(prom).replace("$","$")})),
     el("div",{class:"row total"},el("span",{text:"Te quedaría al mes"}),el("span",{class:"big num "+(queda>=0?"pos":"neg"),text:fmt0(queda)})),
-    el("p",{class:"muted small",text:"No incluye extras (constancias, trabajos propios) ni el PPR. Mejora conforme registres tus ingresos reales."}));
+    el("p",{class:"muted small",text:"No incluye extras (constancias, trabajos propios). El gasto promedio ya incluye el PPR. Mejora conforme registres tus ingresos reales."}));
 }
 
 /* ===================== vistas ===================== */
@@ -529,7 +530,7 @@ function vInicio(){
   return [vRecordatorios(),
     el("div",{class:"grid2"},vProyeccion(),
       el("section",{class:"card"},el("h2",{text:"Gastos por mes"}),
-        el("p",{class:"muted small",text:"Incluye créditos de los carros. No incluye lo que pagaste por otros, pagos a tarjeta ni el PPR."}),
+        el("p",{class:"muted small",text:"Incluye créditos de los carros y el PPR. No incluye lo que pagaste por otros ni pagos a tarjeta."}),
         mesCols("gasto"))),
     pend?el("div",{class:"note",text:`Tienes ${pend} movimiento${pend>1?"s":""} por aclarar. Búscalos en Movimientos con el filtro "Pendientes".`}):null];
 }
@@ -807,6 +808,7 @@ $("btnLock").onclick=()=>{ MOVS=[]; SALDOS=null; RENTAS=null; CLIENTES=[]; loade
 $("btnNuevo").hidden=true; $("btnLock").hidden=false;
 (async()=>{ const keys=await getJSON("keys.json").catch(()=>null);
   if(!keys){ $("gUnlock").hidden=true; $("gSetup").hidden=false; } else { $("gPw").focus(); } })();
+
 
 
 
