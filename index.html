@@ -411,8 +411,8 @@ function money(){
   $("mSince").textContent=d?`Desde los saldos del ${+d} de ${MESL[+m-1].toLowerCase()}, más lo registrado después`:"";
   const mx=Math.max(1,...cs.filter(c=>c.tipo==="credito").map(c=>c.vivo));
   const box=$("mCards"); box.textContent="";
-  const lp=leDebes();
-  if(lp>0.004) box.append(el("div",{class:"cardrow"},el("span",{},"Dinero de Leo en tu cuenta ",el("span",{class:"muted small",text:"(ya restado)"})),el("span",{class:"num neg",text:fmt(lp)})));
+  for(const [quien,o] of Object.entries(saldosCxp())){ const v=o.debo-o.pagado; if(v>0.004)
+    box.append(el("div",{class:"cardrow"},el("span",{},`Le debes a ${quien.replace(" (socio)","")} `,el("span",{class:"muted small",text:"(ya restado)"})),el("span",{class:"num neg",text:fmt(v)}))); }
   for(const c of cs.filter(c=>c.tipo==="credito").sort((a,b)=>b.vivo-a.vivo)){
     box.append(el("div",{class:"cardrow"},el("span",{text:c.nombre}),el("span",{class:"num "+(c.vivo>0.004?"neg":"muted"),text:c.vivo>0.004?fmt(c.vivo):"Sin deuda"}),
       el("div",{class:"meter"},el("i",{style:`width:${Math.max(0,c.vivo/mx*100).toFixed(1)}%`}))));
@@ -745,9 +745,14 @@ function vCarros(){
 
 function vMeDeben(){
   const s=saldosCxc(); const order=DEUDORES.filter(d=>s[d]);
-  if(!order.length) return [el("div",{class:"card empty",text:"Nadie te debe."})];
+  const cxp=Object.entries(saldosCxp()).filter(([,o])=>o.debo-o.pagado>0.004);
+  const yoDebo=cxp.length?el("section",{class:"card"},el("h2",{text:"Lo que tú debes"}),
+    ...cxp.map(([q,o])=>el("div",{style:"display:grid;gap:6px"},el("div",{class:"row"},el("strong",{text:q}),el("span",{class:"num neg",text:fmt(o.debo-o.pagado)})),
+      detalle("Ver detalle",o.items)))):null;
+  if(!order.length) return [yoDebo||el("div",{class:"card empty",text:"Nadie te debe."})];
   const totalS=order.reduce((a,d)=>a+s[d].cargado-s[d].cobrado,0);
   return [
+    yoDebo,
     el("p",{class:"muted",text:`Dato informativo: lo que pagaste por otras personas y aún no te regresan. Total ${fmt(totalS)}. Cada lista sirve para justificar el cobro.`}),
     el("div",{class:"grid2"},order.map(d=>{
       const o=s[d], saldo=o.cargado-o.cobrado, items=o.items.slice().sort((a,b)=>b.f.localeCompare(a.f));
@@ -923,6 +928,7 @@ $("btnLock").onclick=()=>{ MOVS=[]; SALDOS=null; RENTAS=null; CLIENTES=[]; loade
 $("btnNuevo").hidden=true; $("btnLock").hidden=false;
 (async()=>{ const keys=await getJSON("keys.json").catch(()=>null);
   if(!keys){ $("gUnlock").hidden=true; $("gSetup").hidden=false; } else { $("gPw").focus(); } })();
+
 
 
 
