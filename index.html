@@ -508,7 +508,17 @@ function vGastos(){
       el("div",{class:"row total"},el("span",{text:"Total"}),el("span",{class:"num",text:fmt(tot)}))),
     el("section",{class:"card"},el("h2",{text:"Personales, por subcategoría"}),
       Object.keys(bySub).length?barList(Object.entries(bySub).sort((a,b)=>b[1]-a[1]),sum(pers)):el("div",{class:"empty",text:"Sin gastos personales."}),
-      el("p",{class:"muted small",text:`Apuestas en el periodo: ${fmt(sum(gas.filter(r=>r.cat==="Apuestas")))}.`})))];
+      el("p",{class:"muted small",text:`Apuestas en el periodo: ${fmt(sum(gas.filter(r=>r.cat==="Apuestas")))}.`}))),
+    el("h2",{text:"Detalle por categoría"}),
+    el("p",{class:"muted small",text:"Toca cada grupo para ver sus movimientos."}),
+    el("div",{class:"grid2"},Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([cat,tc])=>{
+      const rs=gas.filter(r=>r.cat===cat); const subs={};
+      for(const r of rs){ const k=r.sub||""; (subs[k]??=[]).push(r); }
+      const keys=Object.keys(subs).sort((a,b)=>sum(subs[b])-sum(subs[a]));
+      return el("section",{class:"card"},
+        el("div",{class:"row"},el("h3",{text:cat}),el("span",{class:"num",text:fmt(tc)})),
+        el("div",{style:"display:grid;gap:6px"},keys.map(k=>detalle(k||"Movimientos",subs[k]))));
+    }))];
 }
 
 function vIngresos(){
@@ -761,6 +771,7 @@ $("btnLock").onclick=()=>{ MOVS=[]; SALDOS=null; RENTAS=null; CLIENTES=[]; loade
 $("btnNuevo").hidden=true; $("btnLock").hidden=false;
 (async()=>{ const keys=await getJSON("keys.json").catch(()=>null);
   if(!keys){ $("gUnlock").hidden=true; $("gSetup").hidden=false; } else { $("gPw").focus(); } })();
+
 
 
 
