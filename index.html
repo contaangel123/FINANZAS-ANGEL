@@ -170,7 +170,7 @@ body{margin:0}
     <a href="#inicio">Inicio</a>
     <a href="#gastos">Gastos</a>
     <a href="#ingresos">Ingresos</a>
-    <a href="#clientes">Despacho A<span class="amp">&amp;</span>L</a>
+    <a href="#clientes">Despacho A<span class="amp">&amp;</span>G</a>
     <a href="#carros">Carros</a>
     <a href="#medeben">Me deben</a>
     <a href="#movimientos">Movimientos</a>
@@ -439,7 +439,7 @@ function vRecordatorios(){
   if(deben.length){
     const tot=deben.reduce((a,c)=>a+(+c.honorario||0)*c.debe.length,0);
     items.push(el("div",{class:"rm"},el("span",{class:"dot warn"}),
-      el("div",{},el("div",{},el("strong",{text:"Clientes del despacho A&L que deben"}),` · ${deben.length}`),
+      el("div",{},el("div",{},el("strong",{text:"Clientes del despacho A&G que deben"}),` · ${deben.length}`),
         el("div",{class:"muted small",text:deben.map(c=>c.nombre).join(", ")})),
       el("span",{class:"chip warn num",text:fmt0(tot)})));
   }
@@ -464,7 +464,7 @@ function vProyeccion(){
   return el("section",{class:"card"},
     el("div",{class:"row"},el("h2",{text:"Proyección de un mes normal"}),el("span",{class:"chip plain",text:"estimado"})),
     el("div",{class:"row"},el("span",{text:"Rentas de los carros (si pagan completo)"}),el("span",{class:"num pos",text:fmt0(rentasMes)})),
-    el("div",{class:"row"},el("span",{text:`Tu mitad de los clientes del despacho A&L (${CLIENTES.length})`}),el("span",{class:"num pos",text:fmt0(clientesMes)})),
+    el("div",{class:"row"},el("span",{text:`Tu mitad de los clientes del despacho A&G (${CLIENTES.length})`}),el("span",{class:"num pos",text:fmt0(clientesMes)})),
     el("div",{class:"row"},el("span",{},"Sueldo del despacho con tu papá",sueldo?null:el("span",{class:"muted small",text:" · falta el monto"})),el("span",{class:"num pos",text:sueldo?fmt0(sueldo):"—"})),
     el("div",{class:"row total"},el("span",{text:"Ingresos esperados"}),el("span",{class:"num",text:fmt0(ingresos)})),
     el("div",{class:"row"},el("span",{text:`Gasto promedio (${ms.map(m=>MESES[+m.slice(5)-1]).join(", ")||"sin datos"})`}),el("span",{class:"num neg",text:"−"+fmt0(prom).replace("$","$")})),
@@ -772,6 +772,7 @@ $("btnLock").onclick=()=>{ MOVS=[]; SALDOS=null; RENTAS=null; CLIENTES=[]; loade
 $("btnNuevo").hidden=true; $("btnLock").hidden=false;
 (async()=>{ const keys=await getJSON("keys.json").catch(()=>null);
   if(!keys){ $("gUnlock").hidden=true; $("gSetup").hidden=false; } else { $("gPw").focus(); } })();
+
 
 
 
