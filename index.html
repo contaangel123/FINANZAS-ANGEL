@@ -166,6 +166,16 @@ body{margin:0}
     <div class="cards" id="mCards"></div>
   </section>
 
+  <section class="money" aria-label="Este mes">
+    <div class="head"><div class="lbl" id="esTitulo">Este mes</div><div class="muted small" id="esNota"></div></div>
+    <div class="eq">
+      <div><span class="lbl">Entró</span><span class="v num pos" id="esIng">—</span><span class="muted small" id="esIngD"></span></div>
+      <div><span class="lbl">Gasté</span><span class="v num neg" id="esGas">—</span><span class="muted small" id="esGasD"></span></div>
+      <div><span class="lbl">Me quedó</span><span class="v num" id="esDif">—</span><span class="muted small" id="esDifD"></span></div>
+    </div>
+    <div class="cards" id="esTop"></div>
+  </section>
+
   <nav class="tabs" aria-label="Secciones">
     <a href="#inicio">Inicio</a>
     <a href="#gastos">Gastos</a>
@@ -364,6 +374,31 @@ function money(){
     box.append(el("div",{class:"cardrow"},el("span",{text:c.nombre}),el("span",{class:"num "+(c.vivo>0.004?"neg":"muted"),text:c.vivo>0.004?fmt(c.vivo):"Sin deuda"}),
       el("div",{class:"meter"},el("i",{style:`width:${Math.max(0,c.vivo/mx*100).toFixed(1)}%`}))));
   }
+}
+
+/* ===================== Este mes ===================== */
+function esteMes(){
+  const hoy=iso(new Date()), m=hoy.slice(0,7), d=+hoy.slice(8,10);
+  const [y,mm]=m.split("-");
+  $("esTitulo").textContent=`Este mes · ${MESL[+mm-1]} ${y}`;
+  const R=MOVS.filter(r=>r.f.startsWith(m));
+  const ing=R.filter(r=>r.t==="ingreso"), gas=R.filter(r=>r.t==="gasto");
+  const si=sum(ing), sg=sum(gas), dif=si-sg;
+  $("esIng").textContent=fmt(si); $("esGas").textContent=fmt(sg);
+  $("esDif").textContent=fmt(dif); $("esDif").className="v num "+(dif>=0?"pos":"neg");
+  $("esIngD").textContent=`${ing.length} ingreso${ing.length===1?"":"s"}`;
+  $("esGasD").textContent=`${gas.length} gasto${gas.length===1?"":"s"}`;
+  // mismo punto del mes anterior, para comparar
+  const pm=new Date(+y,+mm-2,1), pmk=iso(pm).slice(0,7);
+  const prevG=sum(MOVS.filter(r=>r.t==="gasto"&&r.f.startsWith(pmk)&&+r.f.slice(8,10)<=d));
+  $("esDifD").textContent=prevG?`A estas alturas de ${MESL[pm.getMonth()].toLowerCase()} llevabas ${fmt0(prevG)} de gasto`:"";
+  $("esNota").textContent="Solo ingresos y gastos; no cuenta pagos a tarjeta, PPR ni lo que pagas por otros";
+  const byCat={}; for(const r of gas) byCat[r.cat]=(byCat[r.cat]||0)+ +r.m;
+  const top=Object.entries(byCat).sort((a,b)=>b[1]-a[1]).slice(0,4); const mx=Math.max(1,...top.map(t=>t[1]));
+  const box=$("esTop"); box.textContent="";
+  if(!top.length){ box.append(el("p",{class:"muted small",text:"Todavía no hay gastos registrados este mes."})); return; }
+  for(const [c,v] of top) box.append(el("div",{class:"cardrow"},el("span",{text:c}),el("span",{class:"num",text:fmt(v)}),
+    el("div",{class:"meter"},el("i",{style:`width:${(v/mx*100).toFixed(1)}%;background:var(--accent)`}))));
 }
 
 /* ===================== recordatorios ===================== */
@@ -661,7 +696,7 @@ function route(){ const h=location.hash.slice(1); return VIEWS[h]?h:"inicio"; }
 function render(){
   const r=route();
   document.querySelectorAll(".tabs a").forEach(a=>{ if(a.getAttribute("href")==="#"+r) a.setAttribute("aria-current","page"); else a.removeAttribute("aria-current"); });
-  money();
+  money(); esteMes();
   const v=$("view"); v.textContent="";
   if(!loaded){ v.append(el("div",{class:"card empty",text:"Cargando tus movimientos…"})); return; }
   if(!MOVS.length){ v.append(el("div",{class:"card empty",text:"Todavía no hay movimientos."})); return; }
@@ -772,6 +807,7 @@ $("btnLock").onclick=()=>{ MOVS=[]; SALDOS=null; RENTAS=null; CLIENTES=[]; loade
 $("btnNuevo").hidden=true; $("btnLock").hidden=false;
 (async()=>{ const keys=await getJSON("keys.json").catch(()=>null);
   if(!keys){ $("gUnlock").hidden=true; $("gSetup").hidden=false; } else { $("gPw").focus(); } })();
+
 
 
 
