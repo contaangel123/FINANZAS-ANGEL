@@ -366,10 +366,12 @@ function rentaEstado(r){
   const back=(t.getDay()-dow+7)%7; const due=addDays(t,-back); const next=addDays(due,7);
   const inicio=RENTAS&&RENTAS.desde?parseD(RENTAS.desde):addDays(due,-6);
   const pagos=MOVS.filter(m=>m.t==="ingreso"&&m.cat===r.categoria);
-  const pagadaEn=d=>pagos.some(m=>{const x=parseD(m.f);return x>=addDays(d,-3)&&x<=addDays(d,6);});
-  let atrasadas=0, d=due;
-  while(d>=inicio){ if(!pagadaEn(d)) atrasadas++; d=addDays(d,-7); }
-  return {due,next,pagada:pagadaEn(due),atrasadas,esHoy:back===0};
+  const cobrado=d=>pagos.filter(m=>{const x=parseD(m.f);return x>=addDays(d,-3)&&x<=addDays(d,6);}).reduce((a,m)=>a+(+m.m||0),0);
+  const monto=+r.monto||0;
+  let atrasadas=0, debe=0, d=due;
+  while(d>=inicio){ const c=cobrado(d); if(c<=0) atrasadas++; debe+=Math.max(0,monto-c); d=addDays(d,-7); }
+  const c0=cobrado(due);
+  return {due,next,pagada:c0>=monto-0.005,parcial:c0>0&&c0<monto-0.005,cobrado:c0,falta:Math.max(0,monto-c0),debe,atrasadas,esHoy:back===0};
 }
 // Calendario del crédito: fecha de vencimiento de cada pago k
 function calendario(cat){
@@ -409,10 +411,10 @@ function vRecordatorios(){
   for(const r of (RENTAS&&RENTAS.rentas)||[]){
     const s=rentaEstado(r); if(!s) continue;
     const cls=s.pagada?"ok":(s.atrasadas>1?"bad":"warn");
-    const estado=s.pagada?"Pagada esta semana":(s.esHoy?"Toca hoy":(s.atrasadas>1?`${s.atrasadas} semanas sin pago`:"Pendiente esta semana"));
+    const estado=s.pagada?"Pagada esta semana":(s.parcial?`Pago parcial: faltan ${fmt0(s.falta)}`:(s.esHoy?"Toca hoy":(s.atrasadas>1?`${s.atrasadas} semanas sin pago`:"Pendiente esta semana")));
     items.push(el("div",{class:"rm"},el("span",{class:"dot "+cls}),
       el("div",{},el("div",{},el("strong",{text:`Renta ${r.carro}`}),` · ${fmt0(r.monto)} cada ${r.dia}`),
-        el("div",{class:"muted small",text:`${r.chofer||"Chofer sin nombre"} · le tocaba el ${fdate(iso(s.due))}, siguiente ${fdate(iso(s.next))}`})),
+        el("div",{class:"muted small",text:`${r.chofer||"Chofer sin nombre"} · le tocaba el ${fdate(iso(s.due))}${s.parcial?", pagó "+fmt0(s.cobrado):""}, siguiente ${fdate(iso(s.next))}${s.debe>s.falta+0.005?" · debe en total "+fmt0(s.debe):""}`})),
       el("span",{class:"chip "+cls,text:estado})));
   }
   for(const c of CREDITOS){
@@ -742,6 +744,7 @@ $("btnLock").onclick=()=>{ MOVS=[]; SALDOS=null; RENTAS=null; CLIENTES=[]; loade
 $("btnNuevo").hidden=true; $("btnLock").hidden=false;
 (async()=>{ const keys=await getJSON("keys.json").catch(()=>null);
   if(!keys){ $("gUnlock").hidden=true; $("gSetup").hidden=false; } else { $("gPw").focus(); } })();
+
 
 
 </script>
